@@ -142,24 +142,24 @@ All features from hootbu's fork are included:
 
 ## Getting Started
 
-### Install from source
+### Quick setup (recommended)
 
 ```bash
 git clone https://github.com/StoneyEagle/pixel-agents.git
 cd pixel-agents
-npm install
-cd webview-ui && npm install && cd ..
-npm run build
+./setup.sh
 ```
 
-Then press **F5** in VS Code to launch the Extension Development Host.
+That's it. Builds, packages, installs, and sets up the config directory. Reload VS Code after.
 
-### Build & install via .vsix
+### Manual install
 
 ```bash
+git clone https://github.com/StoneyEagle/pixel-agents.git
 cd pixel-agents
+npm install && cd webview-ui && npm install && cd ..
 npm run build
-npx vsce package --no-dependencies
+npx @vscode/vsce package --no-dependencies
 code --install-extension pixel-agent-1.3.0.vsix --force
 ```
 
