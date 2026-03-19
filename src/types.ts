@@ -11,7 +11,7 @@ export interface UsageData {
 export interface AgentState {
 	id: number;
 	name: string;
-	terminalRef: vscode.Terminal;
+	terminalRef: vscode.Terminal | null;
 	projectDir: string;
 	jsonlFile: string;
 	fileOffset: number;

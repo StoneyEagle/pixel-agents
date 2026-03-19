@@ -145,6 +145,14 @@ export function useExtensionMessages(
           saveAgentSeats(os)
           saveAgentNames(os)
         }
+      } else if (msg.type === 'requestScreenshot') {
+        // Capture the office canvas and send it back as a PNG data URL
+        const canvas = document.querySelector('canvas') as HTMLCanvasElement | null
+        if (canvas) {
+          const dataUrl = canvas.toDataURL('image/png')
+          vscode.postMessage({ type: 'screenshotData', dataUrl })
+          console.log('[Webview] Screenshot captured and sent')
+        }
       } else if (msg.type === 'agentCreated') {
         const id = msg.id as number
         const agentName = (msg.name as string) || ''

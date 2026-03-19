@@ -119,12 +119,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 				this.notifyAchievement(this.achievementManager.setMax('team_player', this.agents.size));
 			} else if (message.type === 'focusAgent') {
 				const agent = this.agents.get(message.id);
-				if (agent) {
+				if (agent?.terminalRef) {
 					agent.terminalRef.show();
 				}
 			} else if (message.type === 'closeAgent') {
 				const agent = this.agents.get(message.id);
-				if (agent) {
+				if (agent?.terminalRef) {
 					agent.terminalRef.dispose();
 				}
 			} else if (message.type === 'saveAgentSeats') {
@@ -303,6 +303,18 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 					fs.writeFileSync(uri.fsPath, JSON.stringify(layout, null, 2), 'utf-8');
 					vscode.window.showInformationMessage('Pixel Agents: Layout exported successfully.');
 				}
+			} else if (message.type === 'screenshotData') {
+				// Save canvas screenshot to ~/.pixel-agent/screenshot.png
+				try {
+					const dataUrl = message.dataUrl as string;
+					const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+					const buffer = Buffer.from(base64, 'base64');
+					const screenshotPath = path.join(os.homedir(), '.pixel-agent', 'screenshot.png');
+					fs.writeFileSync(screenshotPath, buffer);
+					console.log(`[Pixel Agent] Screenshot saved to ${screenshotPath}`);
+				} catch (err) {
+					console.error('[Pixel Agent] Failed to save screenshot:', err);
+				}
 			} else if (message.type === 'importLayout') {
 				const uris = await vscode.window.showOpenDialog({
 					filters: { 'JSON Files': ['json'] },
@@ -382,6 +394,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 		this.layoutWatcher = watchLayoutFile((layout) => {
 			console.log('[Pixel Agent] External layout change — pushing to webview');
 			this.webview?.postMessage({ type: 'layoutLoaded', layout });
+			// Request a screenshot after layout loads (give it time to render)
+			setTimeout(() => {
+				this.webview?.postMessage({ type: 'requestScreenshot' });
+			}, 1500);
 		});
 	}
 

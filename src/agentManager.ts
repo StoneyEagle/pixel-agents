@@ -158,7 +158,7 @@ export function persistAgents(
 		persisted.push({
 			id: agent.id,
 			name: agent.name,
-			terminalName: agent.terminalRef.name,
+			terminalName: agent.terminalRef?.name ?? agent.name,
 			jsonlFile: agent.jsonlFile,
 			projectDir: agent.projectDir,
 		});
@@ -191,8 +191,7 @@ export function restoreAgents(
 	let restoredProjectDir: string | null = null;
 
 	for (const p of persisted) {
-		const terminal = liveTerminals.find(t => t.name === p.terminalName);
-		if (!terminal) {continue;}
+		const terminal = liveTerminals.find(t => t.name === p.terminalName) ?? null;
 
 		const agent: AgentState = {
 			id: p.id,
