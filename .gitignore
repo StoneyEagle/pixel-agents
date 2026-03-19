@@ -7,3 +7,6 @@ node_modules
 /logs
 /sprites-export
 .env
+seat-owners.json
+generated-layout.json
+nomercy-office.json

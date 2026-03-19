@@ -1,5 +1,69 @@
+#!/usr/bin/env python3
+"""
+Generate a custom office layout for Pixel Agents.
+
+This is an EXAMPLE layout generator — edit SEAT_OWNERS below to assign
+your own agent names to seats, or remove all owners for unassigned seating.
+
+Names must match the displayName in your .claude/agents/*.md files
+or the ownerName/mainAgentName in .claude/pixel-agent.json.
+"""
 import json
 import os
+
+# ============================================
+# SEAT OWNERS — edit these to match your team
+# Set a value to None to leave the seat unassigned.
+# ============================================
+SEAT_OWNERS = {
+    # Owner's office (top-left room)
+    "owner_desk":       None,  # e.g. "Stoney" — the human's desk chair
+    "owner_office":     None,  # e.g. "Stoney" — all other chairs in owner's office
+
+    # Room A (left, small office)
+    "room_a_lead":      None,  # e.g. "Arc" — lead seat
+
+    # Room B (left, large team room)
+    "room_b_seat_1":    None,  # e.g. "Trace"
+    "room_b_seat_2":    None,  # e.g. "Sharp"
+    "room_b_seat_3":    None,  # e.g. "Flux"
+    "room_b_seat_4":    None,  # e.g. "Wren"
+    "room_b_seat_5":    None,  # e.g. "Proof"
+    "room_b_seat_6":    None,  # e.g. "Tally"
+
+    # Room 1 (right, top)
+    "room_1_seat_1":    None,  # e.g. "Voss"
+    "room_1_seat_2":    None,  # e.g. "Vue Vera"
+    "room_1_seat_3":    None,  # e.g. "Litmus"
+    "room_1_seat_4":    None,  # e.g. "Slate"
+
+    # Room 2 (right, middle)
+    "room_2_seat_1":    None,  # e.g. "Bastion"
+    "room_2_seat_2":    None,  # e.g. "Meridian"
+    "room_2_seat_3":    None,  # e.g. "Shard"
+
+    # Room 3 (right, bottom)
+    "room_3_seat_1":    None,  # e.g. "Vesper"
+    "room_3_seat_2":    None,  # e.g. "Muse"
+    "room_3_seat_3":    None,  # e.g. "Kova"
+    "room_3_seat_4":    None,  # e.g. "Dex"
+}
+
+def seat(key):
+    """Look up a seat owner by key. Returns None if unassigned."""
+    return SEAT_OWNERS.get(key)
+
+# Load overrides from a JSON config file if provided as CLI arg or found alongside this script
+import sys
+_config_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "seat-owners.json")
+if os.path.exists(_config_path):
+    try:
+        with open(_config_path) as _f:
+            _data = json.load(_f)
+        SEAT_OWNERS.update(_data)
+        print(f"Loaded seat owners from {_config_path}")
+    except (json.JSONDecodeError, ValueError):
+        print(f"Warning: Could not parse {_config_path}, using defaults")
 
 cols = 36
 rows = 32
@@ -125,10 +189,13 @@ import string
 
 furniture = []
 _uid_counter = [0]
-def add(t, c, r):
+def add(t, c, r, owner=None):
     _uid_counter[0] += 1
     uid = f"f-gen-{_uid_counter[0]}-{''.join(random.choices(string.ascii_lowercase, k=4))}"
-    furniture.append({"type": t, "col": c, "row": r, "uid": uid})
+    item = {"type": t, "col": c, "row": r, "uid": uid}
+    if owner:
+        item["owner"] = owner
+    furniture.append(item)
 
 def workstation(col, row):
     add("DESK_FRONT", col, row)
@@ -146,27 +213,20 @@ def decorate_stoney():
     add("DESK_FRONT", 12, 2)
     add("SMALL_TABLE_SIDE", 12, 0)
     add("PC_FRONT_OFF", 12, 0)
+    # Owner's desk chair — MUST come first so owner character sits here
+    add("CUSHIONED_CHAIR_FRONT", 13, 1, owner=seat("owner_desk"))
     # Conference table row
     add("TABLE_FRONT", 3, 5)
     add("TABLE_FRONT", 6, 5)
     add("TABLE_FRONT", 9, 5)
     add("TABLE_FRONT", 12, 5)
-    add("CUSHIONED_CHAIR_FRONT", 14, 5)
-    add("CUSHIONED_CHAIR_FRONT", 3, 5)
-    add("CUSHIONED_CHAIR_FRONT", 4, 5)
-    add("CUSHIONED_CHAIR_FRONT", 5, 5)
-    add("CUSHIONED_CHAIR_FRONT", 6, 5)
-    add("CUSHIONED_CHAIR_FRONT", 7, 5)
-    add("CUSHIONED_CHAIR_FRONT", 8, 5)
-    add("CUSHIONED_CHAIR_FRONT", 9, 5)
-    add("CUSHIONED_CHAIR_FRONT", 10, 5)
-    add("CUSHIONED_CHAIR_FRONT", 11, 5)
-    add("CUSHIONED_CHAIR_FRONT", 12, 5)
-    add("CUSHIONED_CHAIR_FRONT", 13, 5)
-    add("CUSHIONED_CHAIR_SIDE", 2, 7)
-    add("CUSHIONED_CHAIR_SIDE", 11, 2)
-    add("CUSHIONED_CHAIR_SIDE", 11, 1)
-    add("CUSHIONED_CHAIR_FRONT", 13, 1)
+    # Conference table — owner's office (reserved by default)
+    for c in [14, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]:
+        add("CUSHIONED_CHAIR_FRONT", c, 5, owner=seat("owner_office"))
+    # Owner's lounge seats
+    add("CUSHIONED_CHAIR_SIDE", 2, 7, owner=seat("owner_office"))
+    add("CUSHIONED_CHAIR_SIDE", 11, 2, owner=seat("owner_office"))
+    add("CUSHIONED_CHAIR_SIDE", 11, 1, owner=seat("owner_office"))
     # Decor
     add("PLANT_2", 7, 10)
     add("CLOCK", 4, 9)
@@ -236,7 +296,7 @@ def decorate_left_a():
     add("PC_SIDE", 4, 12)
     add("DESK_SIDE", 4, 11)
     add("DESK_FRONT", 1, 13)
-    add("CUSHIONED_CHAIR_SIDE", 3, 12)
+    add("CUSHIONED_CHAIR_SIDE", 3, 12, owner=seat("room_a_lead"))
     add("CUSHIONED_CHAIR_FRONT", 2, 15)
     add("CUSHIONED_CHAIR_FRONT", 3, 15)
     add("PC_FRONT_OFF", 2, 18)
@@ -253,20 +313,24 @@ def decorate_left_a():
 def decorate_left_b():
     """Interior: cols 1-7, rows 19-30. Door: col 8, rows 20-21."""
     add("PC_FRONT_OFF", 4, 26)
-    add("WOODEN_CHAIR_BACK", 4, 27)
-    add("WOODEN_CHAIR_BACK", 4, 20)
+    add("WOODEN_CHAIR_BACK", 4, 27, owner=seat("room_b_seat_5"))
+    add("WOODEN_CHAIR_BACK", 4, 20, owner=seat("room_b_seat_2"))
     add("PC_BACK", 4, 21)
     add("TABLE_FRONT", 3, 24)
     add("TABLE_FRONT", 3, 21)
-    add("WOODEN_CHAIR_SIDE", 2, 22)
-    add("WOODEN_CHAIR_SIDE", 2, 25)
+    add("WOODEN_CHAIR_SIDE", 2, 22, owner=seat("room_b_seat_3"))
+    add("WOODEN_CHAIR_SIDE", 2, 25, owner=seat("room_b_seat_4"))
     add("DESK_SIDE", 7, 26)
     add("PC_SIDE", 3, 25)
     add("PC_SIDE", 3, 22)
-    add("WOODEN_CHAIR_BACK", 2, 19)
-    add("WOODEN_CHAIR_BACK", 5, 19)
+    add("WOODEN_CHAIR_BACK", 2, 19, owner=seat("room_b_seat_1"))
+    add("WOODEN_CHAIR_BACK", 5, 19, owner=seat("room_b_seat_6"))
     add("PLANT", 7, 25)
     add("DESK_SIDE", 7, 22)
+    add("WOODEN_CHAIR_SIDE", 6, 23)
+    add("PC_SIDE", 7, 23)
+    add("WOODEN_CHAIR_SIDE", 6, 27)
+    add("PC_SIDE", 7, 27)
     add("COFFEE", 3, 26)
     add("COFFEE", 3, 23)
     add("CUSHIONED_BENCH", 6, 29)
@@ -274,14 +338,14 @@ def decorate_left_b():
 
 def decorate_right_1():
     """Interior: cols 25-34, rows 7-13. Door: col 24, rows 12-13."""
-    add("WOODEN_CHAIR_BACK", 27, 7)
-    add("WOODEN_CHAIR_BACK", 32, 7)
+    add("WOODEN_CHAIR_BACK", 27, 7, owner=seat("room_1_seat_1"))
+    add("WOODEN_CHAIR_BACK", 32, 7, owner=seat("room_1_seat_2"))
     add("DESK_SIDE", 34, 8)
     add("PC_SIDE", 34, 9)
-    add("WOODEN_CHAIR_SIDE", 33, 9)
+    add("WOODEN_CHAIR_SIDE", 33, 9, owner=seat("room_1_seat_3"))
     add("DESK_FRONT", 28, 11)
     add("DESK_FRONT", 31, 11)
-    add("WOODEN_CHAIR_FRONT", 32, 10)
+    add("WOODEN_CHAIR_FRONT", 32, 10, owner=seat("room_1_seat_4"))
     add("WOODEN_CHAIR_FRONT", 29, 10)
     add("PC_BACK", 29, 11)
     add("PC_BACK", 32, 11)
@@ -301,14 +365,15 @@ def decorate_right_1():
 
 def decorate_right_2():
     """Interior: cols 25-34, rows 15-22. Door: col 24, rows 21-22."""
-    add("WOODEN_CHAIR_BACK", 33, 19)
+    add("WOODEN_CHAIR_BACK", 33, 19, owner=seat("room_2_seat_3"))
     add("PC_FRONT_OFF", 30, 18)
     add("TABLE_FRONT", 32, 16)
     add("TABLE_FRONT", 29, 16)
-    add("WOODEN_CHAIR_FRONT", 30, 15)
-    add("WOODEN_CHAIR_FRONT", 33, 15)
+    add("WOODEN_CHAIR_FRONT", 30, 15, owner=seat("room_2_seat_1"))
+    add("WOODEN_CHAIR_FRONT", 33, 15, owner=seat("room_2_seat_2"))
     add("WOODEN_CHAIR_SIDE", 28, 17)
     add("DESK_SIDE", 25, 16)
+    add("PC_FRONT_OFF", 25, 17)
     add("PC_FRONT_OFF", 33, 18)
     add("PC_SIDE", 29, 17)
     add("PC_BACK", 30, 16)
@@ -331,17 +396,18 @@ def decorate_right_2():
 def decorate_right_3():
     """Interior: cols 25-34, rows 24-30. Door: col 24, rows 25-26."""
     add("DESK_SIDE", 25, 27)
+    add("PC_FRONT_OFF", 25, 28)
     add("TABLE_FRONT", 32, 25)
     add("TABLE_FRONT", 29, 25)
     add("PC_FRONT_OFF", 30, 27)
     add("PC_FRONT_OFF", 33, 27)
     add("PC_SIDE", 29, 26)
-    add("WOODEN_CHAIR_SIDE", 28, 26)
-    add("WOODEN_CHAIR_FRONT", 33, 24)
-    add("WOODEN_CHAIR_FRONT", 30, 24)
+    add("WOODEN_CHAIR_SIDE", 28, 26, owner=seat("room_3_seat_3"))
+    add("WOODEN_CHAIR_FRONT", 33, 24, owner=seat("room_3_seat_2"))
+    add("WOODEN_CHAIR_FRONT", 30, 24, owner=seat("room_3_seat_1"))
     add("PC_BACK", 30, 25)
     add("PC_BACK", 33, 25)
-    add("WOODEN_CHAIR_BACK", 30, 28)
+    add("WOODEN_CHAIR_BACK", 30, 28, owner=seat("room_3_seat_4"))
     add("WOODEN_CHAIR_BACK", 33, 28)
     # Decor
     add("PLANT_2", 34, 29)
@@ -384,8 +450,9 @@ layout = {
     "tiles": tiles, "furniture": furniture, "tileColors": tile_colors,
 }
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 for out_path in [
-    "C:/Projects/pixel-agents/nomercy-office.json",
+    os.path.join(SCRIPT_DIR, "generated-layout.json"),
     os.path.join(os.path.expanduser("~"), ".pixel-agent", "layout.json"),
 ]:
     with open(out_path, "w") as f:

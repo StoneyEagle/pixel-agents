@@ -1,12 +1,12 @@
 {
   "name": "pixel-agent",
-  "displayName": "Pixel Agents - Hootbu",
-  "description": "Pixel art office where your Claude Code agents come to life as animated characters",
-  "version": "1.2.3",
-  "publisher": "hootbu",
+  "displayName": "Pixel Agents - NoMercy",
+  "description": "Pixel art office where your Claude Code agents come to life as animated characters. Fork with seat ownership, auto-detection, agent naming, and permanent owner character.",
+  "version": "1.3.0",
+  "publisher": "StoneyEagle",
   "repository": {
     "type": "git",
-    "url": "https://github.com/hootbu/pixel-agents"
+    "url": "https://github.com/StoneyEagle/pixel-agents"
   },
   "icon": "icon.png",
   "license": "MIT",

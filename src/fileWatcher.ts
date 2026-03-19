@@ -152,6 +152,31 @@ function detectActiveSessions(
 		files = fs.readdirSync(projectDir)
 			.filter(f => f.endsWith('.jsonl'))
 			.map(f => path.join(projectDir, f));
+
+		// Also scan subagents/ for the MOST RECENT session only
+		// Find the most recently modified .jsonl in the project dir — that's the active session
+		let activeSessionId: string | null = null;
+		let latestMtime = 0;
+		for (const f of files) {
+			try {
+				const mt = fs.statSync(f).mtimeMs;
+				if (mt > latestMtime) {
+					latestMtime = mt;
+					activeSessionId = path.basename(f, '.jsonl');
+				}
+			} catch { /* ignore */ }
+		}
+		if (activeSessionId) {
+			const subagentsDir = path.join(projectDir, activeSessionId, 'subagents');
+			try {
+				if (fs.existsSync(subagentsDir)) {
+					const subFiles = fs.readdirSync(subagentsDir)
+						.filter(f => f.endsWith('.jsonl'))
+						.map(f => path.join(subagentsDir, f));
+					files.push(...subFiles);
+				}
+			} catch { /* ignore */ }
+		}
 	} catch { return; }
 
 	const now = Date.now();
@@ -161,9 +186,11 @@ function detectActiveSessions(
 	}
 
 	for (const file of files) {
-		// Already tracked — just mark known so periodic scan doesn't re-process it
-		knownJsonlFiles.add(file);
-		if (existingJsonlFiles.has(file)) {continue;}
+		// Already tracked by an existing agent — skip
+		if (existingJsonlFiles.has(file)) {
+			knownJsonlFiles.add(file);
+			continue;
+		}
 
 		// Check modification time
 		let mtime: number;
@@ -172,9 +199,10 @@ function detectActiveSessions(
 		} catch { continue; }
 
 		if (now - mtime > ACTIVE_SESSION_WINDOW_MS) {
-			// File is older than the active-session window — skip on startup
 			continue;
 		}
+
+		knownJsonlFiles.add(file);
 
 		// Active session detected — try to match to an existing Claude terminal first
 		const matchedTerminal = findClaudeTerminal(file);
@@ -211,35 +239,57 @@ function findClaudeTerminal(jsonlFile: string): vscode.Terminal | null {
 }
 
 /**
- * Extract an agent name from the first few lines of a JSONL file.
- * Looks for a `slug` field on the first assistant message, then falls back
- * to the session UUID derived from the filename.
+ * Extract an agent name from the JSONL file.
+ * For subagents: reads .meta.json for agentType (e.g., "server-dotnet-engineer").
+ * For main sessions: reads mainAgentName from .claude/pixel-agent.json, defaults to "Claude".
  */
-function extractAgentName(jsonlFile: string): string {
-	const sessionId = path.basename(jsonlFile, '.jsonl');
+export function extractAgentName(jsonlFile: string): string | null {
+	// Check for .meta.json (subagent files have these)
+	const metaFile = jsonlFile.replace('.jsonl', '.meta.json');
 	try {
-		const content = fs.readFileSync(jsonlFile, 'utf-8');
-		const lines = content.split('\n');
-		for (const line of lines) {
-			if (!line.trim()) {continue;}
+		if (fs.existsSync(metaFile)) {
+			const meta = JSON.parse(fs.readFileSync(metaFile, 'utf-8'));
+			if (typeof meta.agentType === 'string' && meta.agentType) {
+				// Try to read displayName from the agent's .md file
+				const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+				if (workspacePath) {
+					const agentMdPath = path.join(workspacePath, '.claude', 'agents', `${meta.agentType}.md`);
+					try {
+						if (fs.existsSync(agentMdPath)) {
+							const mdContent = fs.readFileSync(agentMdPath, 'utf-8');
+							const displayMatch = mdContent.match(/^displayName:\s*(.+)$/m);
+							if (displayMatch) {
+								return displayMatch[1].trim();
+							}
+						}
+					} catch { /* ignore */ }
+				}
+				// No displayName found — agent type exists but has no face
+				return null;
+			}
+		}
+	} catch { /* ignore meta read errors */ }
+
+	// Main session (not a subagent) — read name from workspace config
+	const sessionId = path.basename(jsonlFile, '.jsonl');
+	if (!sessionId.startsWith('agent-')) {
+		const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+		if (workspacePath) {
+			const configPath = path.join(workspacePath, '.claude', 'pixel-agent.json');
 			try {
-				const record = JSON.parse(line);
-				if (record.type === 'assistant') {
-					// Claude Code embeds a slug in some transcript formats
-					if (typeof record.slug === 'string' && record.slug) {
-						return record.slug;
-					}
-					// Some versions put it at top level
-					if (typeof record.sessionId === 'string' && record.sessionId) {
-						return record.sessionId.slice(0, 8);
+				if (fs.existsSync(configPath)) {
+					const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+					if (typeof config.mainAgentName === 'string' && config.mainAgentName) {
+						return config.mainAgentName;
 					}
 				}
-			} catch { /* malformed line — skip */ }
+			} catch { /* ignore */ }
 		}
-	} catch { /* unreadable */ }
+		return 'Claude';
+	}
 
-	// Fall back to a short form of the session UUID
-	return sessionId.slice(0, 8);
+	// Subagent without meta file — no name
+	return null;
 }
 
 /**
@@ -259,8 +309,21 @@ function createDetachedAgent(
 	webview: vscode.Webview | undefined,
 	persistAgents: () => void,
 ): void {
-	const id = nextAgentIdRef.current++;
 	const name = extractAgentName(jsonlFile);
+	if (!name) {
+		console.log(`[Pixel Agents] Skipping unnamed agent for ${path.basename(jsonlFile)}`);
+		return;
+	}
+
+	// Deduplicate — only one character per name in the office
+	for (const existing of agents.values()) {
+		if (existing.name === name) {
+			console.log(`[Pixel Agents] Skipping duplicate agent "${name}" for ${path.basename(jsonlFile)}`);
+			return;
+		}
+	}
+
+	const id = nextAgentIdRef.current++;
 
 	const agent: AgentState = {
 		id,
@@ -360,12 +423,46 @@ function scanForNewJsonlFiles(
 		files = fs.readdirSync(projectDir)
 			.filter(f => f.endsWith('.jsonl'))
 			.map(f => path.join(projectDir, f));
+
+		// Also scan subagents/ for the most recent session only
+		let activeSessionId: string | null = null;
+		let latestMtime = 0;
+		for (const f of files) {
+			try {
+				const mt = fs.statSync(f).mtimeMs;
+				if (mt > latestMtime) {
+					latestMtime = mt;
+					activeSessionId = path.basename(f, '.jsonl');
+				}
+			} catch { /* ignore */ }
+		}
+		if (activeSessionId) {
+			const subagentsDir = path.join(projectDir, activeSessionId, 'subagents');
+			try {
+				if (fs.existsSync(subagentsDir)) {
+					const subFiles = fs.readdirSync(subagentsDir)
+						.filter(f => f.endsWith('.jsonl'))
+						.map(f => path.join(subagentsDir, f));
+					files.push(...subFiles);
+				}
+			} catch { /* ignore */ }
+		}
 	} catch { return; }
 
 	for (const file of files) {
 		if (!knownJsonlFiles.has(file)) {
 			knownJsonlFiles.add(file);
-			if (activeAgentIdRef.current !== null) {
+
+			// Subagent files always get their own character
+			if (file.includes('subagents')) {
+				const matchedTerminal = findClaudeTerminal(file);
+				createDetachedAgent(
+					file, projectDir, matchedTerminal,
+					nextAgentIdRef, agents,
+					fileWatchers, pollingTimers, waitingTimers, permissionTimers,
+					webview, persistAgents,
+				);
+			} else if (activeAgentIdRef.current !== null) {
 				// Active agent focused → /clear reassignment
 				console.log(`[Pixel Agents] New JSONL detected: ${path.basename(file)}, reassigning to agent ${activeAgentIdRef.current}`);
 				reassignAgentToFile(

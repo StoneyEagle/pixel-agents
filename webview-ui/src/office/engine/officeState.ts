@@ -110,7 +110,7 @@ export class OfficeState {
     // Second pass: assign remaining characters to free seats
     for (const ch of this.characters.values()) {
       if (ch.seatId) continue
-      const seatId = this.findFreeSeat()
+      const seatId = this.findFreeSeat(ch.name)
       if (seatId) {
         this.seats.get(seatId)!.assigned = true
         ch.seatId = seatId
@@ -192,9 +192,16 @@ export class OfficeState {
     return result
   }
 
-  private findFreeSeat(): string | null {
+  private findFreeSeat(agentName?: string): string | null {
+    // First pass: find a seat owned by this agent
+    if (agentName) {
+      for (const [uid, seat] of this.seats) {
+        if (!seat.assigned && seat.owner === agentName) return uid
+      }
+    }
+    // Second pass: find any unowned free seat
     for (const [uid, seat] of this.seats) {
-      if (!seat.assigned) return uid
+      if (!seat.assigned && !seat.owner) return uid
     }
     return null
   }
@@ -240,7 +247,9 @@ export class OfficeState {
       hueShift = pick.hueShift
     }
 
-    // Try preferred seat first, then any free seat
+    const agentName = name || ''
+
+    // Try preferred seat first, then owned seat, then any free unowned seat
     let seatId: string | null = null
     if (preferredSeatId && this.seats.has(preferredSeatId)) {
       const seat = this.seats.get(preferredSeatId)!
@@ -249,10 +258,8 @@ export class OfficeState {
       }
     }
     if (!seatId) {
-      seatId = this.findFreeSeat()
+      seatId = this.findFreeSeat(agentName)
     }
-
-    const agentName = name || ''
     let ch: Character
     if (seatId) {
       const seat = this.seats.get(seatId)!

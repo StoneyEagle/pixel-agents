@@ -4,9 +4,38 @@ import * as os from 'os';
 import * as vscode from 'vscode';
 import type { AgentState, PersistedAgent } from './types.js';
 import { cancelWaitingTimer, cancelPermissionTimer } from './timerManager.js';
-import { startFileWatching, readNewLines, ensureProjectScan } from './fileWatcher.js';
+import { startFileWatching, readNewLines, ensureProjectScan, extractAgentName } from './fileWatcher.js';
 import { JSONL_POLL_INTERVAL_MS, TERMINAL_NAME_PREFIX, WORKSPACE_KEY_AGENTS, WORKSPACE_KEY_AGENT_SEATS, WORKSPACE_KEY_AGENT_NAMES } from './constants.js';
 import { migrateAndLoadLayout } from './layoutPersistence.js';
+
+/**
+ * Read the main agent name from .claude/pixel-agent.json in the workspace.
+ * Falls back to "Claude" if no config exists.
+ */
+function getPixelAgentConfig(): { mainAgentName: string; ownerName: string | null } {
+	const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+	if (workspacePath) {
+		const configPath = path.join(workspacePath, '.claude', 'pixel-agent.json');
+		try {
+			if (fs.existsSync(configPath)) {
+				const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+				return {
+					mainAgentName: (typeof config.mainAgentName === 'string' && config.mainAgentName) ? config.mainAgentName : 'Claude',
+					ownerName: (typeof config.ownerName === 'string' && config.ownerName) ? config.ownerName : null,
+				};
+			}
+		} catch { /* ignore */ }
+	}
+	return { mainAgentName: 'Claude', ownerName: null };
+}
+
+function getMainAgentName(): string {
+	return getPixelAgentConfig().mainAgentName;
+}
+
+export function getOwnerName(): string | null {
+	return getPixelAgentConfig().ownerName;
+}
 
 export function getProjectDirPath(cwd?: string): string | null {
 	const workspacePath = cwd || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -191,11 +220,41 @@ export function restoreAgents(
 	let restoredProjectDir: string | null = null;
 
 	for (const p of persisted) {
+		// Skip agents whose JSONL file no longer exists — they're stale
+		try {
+			if (!fs.existsSync(p.jsonlFile)) {
+				console.log(`[Pixel Agents] Skipping stale agent ${p.id} (${p.terminalName}): JSONL file gone`);
+				continue;
+			}
+		} catch {
+			console.log(`[Pixel Agents] Skipping agent ${p.id}: error checking JSONL file`);
+			continue;
+		}
+
 		const terminal = liveTerminals.find(t => t.name === p.terminalName) ?? null;
+
+		const resolvedName = p.jsonlFile.includes('subagents') ? extractAgentName(p.jsonlFile) : getMainAgentName();
+		if (!resolvedName) {
+			console.log(`[Pixel Agents] Skipping unnamed restored agent ${p.id}`);
+			continue;
+		}
+
+		// Deduplicate — only one character per name
+		let duplicate = false;
+		for (const existing of agents.values()) {
+			if (existing.name === resolvedName) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (duplicate) {
+			console.log(`[Pixel Agents] Skipping duplicate restored agent "${resolvedName}" (${p.id})`);
+			continue;
+		}
 
 		const agent: AgentState = {
 			id: p.id,
-			name: p.name || `Agent ${p.id}`,
+			name: resolvedName,
 			terminalRef: terminal,
 			projectDir: p.projectDir,
 			jsonlFile: p.jsonlFile,
@@ -230,28 +289,11 @@ export function restoreAgents(
 
 		restoredProjectDir = p.projectDir;
 
-		// Start file watching if JSONL exists, skipping to end of file
+		// Start file watching, skipping to end of file
 		try {
-			if (fs.existsSync(p.jsonlFile)) {
-				const stat = fs.statSync(p.jsonlFile);
-				agent.fileOffset = stat.size;
-				startFileWatching(p.id, p.jsonlFile, agents, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
-			} else {
-				// Poll for the file to appear
-				const pollTimer = setInterval(() => {
-					try {
-						if (fs.existsSync(agent.jsonlFile)) {
-							console.log(`[Pixel Agents] Restored agent ${p.id}: found JSONL file`);
-							clearInterval(pollTimer);
-							jsonlPollTimers.delete(p.id);
-							const stat = fs.statSync(agent.jsonlFile);
-							agent.fileOffset = stat.size;
-							startFileWatching(p.id, agent.jsonlFile, agents, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
-						}
-					} catch { /* file may not exist yet */ }
-				}, JSONL_POLL_INTERVAL_MS);
-				jsonlPollTimers.set(p.id, pollTimer);
-			}
+			const stat = fs.statSync(p.jsonlFile);
+			agent.fileOffset = stat.size;
+			startFileWatching(p.id, p.jsonlFile, agents, fileWatchers, pollingTimers, waitingTimers, permissionTimers, webview);
 		} catch { /* ignore errors during restore */ }
 	}
 
@@ -301,12 +343,16 @@ export function sendExistingAgents(
 	const agentNames = context.workspaceState.get<Record<string, { seatId: string; palette: number; hueShift: number }>>(WORKSPACE_KEY_AGENT_NAMES, {});
 	console.log(`[Pixel Agents] sendExistingAgents: agents=${JSON.stringify(agentIds)}, meta=${JSON.stringify(agentMeta)}, names=${JSON.stringify(agentNameMap)}`);
 
+	// Include permanent owner character from pixel-agent.json
+	const ownerName = getOwnerName();
+
 	webview.postMessage({
 		type: 'existingAgents',
 		agents: agentIds,
 		agentMeta,
 		agentNameMap,
 		agentNames,
+		ownerName,
 	});
 
 	sendCurrentAgentStatuses(agents, webview);

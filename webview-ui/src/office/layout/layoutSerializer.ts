@@ -236,6 +236,7 @@ export function layoutToSeats(furniture: PlacedFurniture[]): Map<string, Seat> {
           seatRow: tileRow,
           facingDir,
           assigned: false,
+          ...(item.owner ? { owner: item.owner } : {}),
         })
         seatCount++
       }

@@ -62,6 +62,8 @@ export interface Seat {
   /** Direction character faces when sitting (toward adjacent desk) */
   facingDir: Direction
   assigned: boolean
+  /** If set, only the agent with this name may sit here */
+  owner?: string
 }
 
 export interface FurnitureInstance {
@@ -151,6 +153,8 @@ export interface PlacedFurniture {
   textConfig?: PixelTextConfig
   /** Z-layer for draw order (0 = normal, positive = in front). Default 0. */
   zLayer?: number
+  /** If set on a chair, only the agent with this name may sit here */
+  owner?: string
 }
 
 export interface OfficeLayout {

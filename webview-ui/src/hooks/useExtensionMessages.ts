@@ -205,8 +205,22 @@ export function useExtensionMessages(
         const meta = (msg.agentMeta || {}) as Record<number, { palette?: number; hueShift?: number; seatId?: string }>
         const nameMap = (msg.agentNameMap || {}) as Record<number, string>
         const agentNamesData = (msg.agentNames || {}) as Record<string, { seatId: string; palette: number; hueShift: number }>
+        const ownerName = (msg.ownerName as string) || null
         // Hydrate savedNameMap with persisted data so closed-agent bindings survive
         Object.assign(savedNameMap, agentNamesData)
+
+        // Permanent owner character — always present in the office
+        if (ownerName) {
+          const ownerNd = agentNamesData[ownerName] ?? null
+          pendingAgents.push({
+            id: -1,
+            palette: ownerNd?.palette,
+            hueShift: ownerNd?.hueShift,
+            seatId: ownerNd?.seatId,
+            name: ownerName,
+          })
+        }
+
         // Buffer agents — they'll be added in layoutLoaded after seats are built
         for (const id of incoming) {
           const m = meta[id]
@@ -224,6 +238,9 @@ export function useExtensionMessages(
         setAgents((prev) => {
           const ids = new Set(prev)
           const merged = [...prev]
+          if (ownerName && !ids.has(-1)) {
+            merged.push(-1)
+          }
           for (const id of incoming) {
             if (!ids.has(id)) {
               merged.push(id)
